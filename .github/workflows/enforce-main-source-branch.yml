@@ -1,0 +1,43 @@
+name: Enforce source branch for main
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+    # 'edited' re-runs the check if someone changes the PR's base branch.
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  check-source-branch:
+    name: Validate PR source branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check head branch is develop or releases/*
+        env:
+          # Passed through env (not inlined in the script) to prevent script injection via crafted branch names.
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          echo "PR: '${HEAD_REPO}:${HEAD_REF}' -> '${BASE_REPO}:${BASE_REF}'"
+
+          # A fork can have its own 'develop' branch; only branches from this repository are trusted.
+          if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error title=Invalid source repository::PRs into '${BASE_REF}' must come from this repository, not from a fork ('${HEAD_REPO}')."
+            exit 1
+          fi
+
+          case "$HEAD_REF" in
+            develop | releases/?*)
+              echo "Source branch '${HEAD_REF}' is allowed to merge into '${BASE_REF}'."
+              ;;
+            *)
+              echo "::error title=Invalid source branch::Only 'develop' or 'releases/*' can be merged into '${BASE_REF}'. Got '${HEAD_REF}'."
+              exit 1
+              ;;
+          esac
