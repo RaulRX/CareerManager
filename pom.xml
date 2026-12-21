@@ -11,24 +11,27 @@
 	<groupId>es.ai.project</groupId>
 	<artifactId>careermanager</artifactId>
 	<version>0.0.1-SNAPSHOT</version>
-	<name/>
-	<description/>
-	<url/>
-	<licenses>
-		<license/>
-	</licenses>
-	<developers>
-		<developer/>
-	</developers>
-	<scm>
-		<connection/>
-		<developerConnection/>
-		<tag/>
-		<url/>
-	</scm>
 	<properties>
 		<java.version>25</java.version>
 		<spring-ai.version>2.1.0</spring-ai.version>
+		<wiremock-spring-boot.version>4.4.5</wiremock-spring-boot.version>
+		<archunit.version>1.5.1</archunit.version>
+		<jacoco.version>0.8.16</jacoco.version>
+		<jacoco.minimum.line.coverage>0.85</jacoco.minimum.line.coverage>
+		<pitest.version>1.31.1</pitest.version>
+		<pitest-junit5.version>1.2.3</pitest-junit5.version>
+		<pitest.mutation.threshold>70</pitest.mutation.threshold>
+		<!-- Filled by jacoco:prepare-agent; empty default keeps Surefire working with -Djacoco.skip -->
+		<jacocoArgLine></jacocoArgLine>
+
+		<!-- SonarQube: unit coverage XML + test results of all three test types -->
+		<sonar.coverage.jacoco.xmlReportPaths>${project.reporting.outputDirectory}/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+		<sonar.junit.reportPaths>${project.build.directory}/surefire-reports,${project.build.directory}/failsafe-reports/it,${project.build.directory}/failsafe-reports/at</sonar.junit.reportPaths>
+
+		<!-- Test execution flags: override with -Dskip.unit / -Dskip.it / -Dskip.at -->
+		<skip.unit>false</skip.unit>
+		<skip.it>false</skip.it>
+		<skip.at>false</skip.at>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -95,6 +98,18 @@
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<dependency>
+			<groupId>org.wiremock.integrations</groupId>
+			<artifactId>wiremock-spring-boot</artifactId>
+			<version>${wiremock-spring-boot.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.tngtech.archunit</groupId>
+			<artifactId>archunit-junit5</artifactId>
+			<version>${archunit.version}</version>
+			<scope>test</scope>
+		</dependency>
 	</dependencies>
 	<dependencyManagement>
 		<dependencies>
@@ -114,7 +129,179 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 			</plugin>
+
+			<!-- Unit + architecture tests (*Test) in the "test" phase -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<skipTests>${skip.unit}</skipTests>
+					<!-- Only unit tests run with the JaCoCo agent (Failsafe does not read this property) -->
+					<argLine>@{jacocoArgLine}</argLine>
+					<includes>
+						<include>**/*Test.java</include>
+					</includes>
+				</configuration>
+			</plugin>
+
+			<!-- Integration (*IT) and acceptance (*AT) tests in "integration-test"; failures break the build in "verify" -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-failsafe-plugin</artifactId>
+				<executions>
+					<!-- Disable the execution inherited from spring-boot-starter-parent -->
+					<execution>
+						<id>default</id>
+						<phase>none</phase>
+					</execution>
+					<execution>
+						<id>integration-tests</id>
+						<goals>
+							<goal>integration-test</goal>
+							<goal>verify</goal>
+						</goals>
+						<configuration>
+							<skipITs>${skip.it}</skipITs>
+							<includes>
+								<include>**/*IT.java</include>
+							</includes>
+							<reportsDirectory>${project.build.directory}/failsafe-reports/it</reportsDirectory>
+							<summaryFile>${project.build.directory}/failsafe-reports/it/failsafe-summary.xml</summaryFile>
+						</configuration>
+					</execution>
+					<execution>
+						<id>acceptance-tests</id>
+						<goals>
+							<goal>integration-test</goal>
+							<goal>verify</goal>
+						</goals>
+						<configuration>
+							<skipITs>${skip.at}</skipITs>
+							<includes>
+								<include>**/*AT.java</include>
+							</includes>
+							<reportsDirectory>${project.build.directory}/failsafe-reports/at</reportsDirectory>
+							<summaryFile>${project.build.directory}/failsafe-reports/at/failsafe-summary.xml</summaryFile>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+
+			<!-- Coverage from unit tests only (IT/AT verify wiring and use cases, not lines). Threshold on core. -->
+			<plugin>
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<version>${jacoco.version}</version>
+				<configuration>
+					<excludes>
+						<exclude>es/ai/project/careermanager/CareermanagerApplication.class</exclude>
+					</excludes>
+				</configuration>
+				<executions>
+					<!-- initialize: puts the agent in ${jacocoArgLine} -> Surefire writes target/jacoco.exec -->
+					<execution>
+						<id>agent-unit</id>
+						<goals>
+							<goal>prepare-agent</goal>
+						</goals>
+						<configuration>
+							<propertyName>jacocoArgLine</propertyName>
+						</configuration>
+					</execution>
+					<!-- test: target/site/jacoco/ (HTML for local reading, XML for Sonar) -->
+					<execution>
+						<id>report-unit</id>
+						<phase>test</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+						<configuration>
+							<formats>
+								<format>HTML</format>
+								<format>XML</format>
+							</formats>
+						</configuration>
+					</execution>
+					<!-- verify: fails the build if any core package is below the threshold -->
+					<execution>
+						<id>check</id>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<rules>
+								<rule>
+									<element>PACKAGE</element>
+									<includes>
+										<include>es.ai.project.careermanager.*.core.*</include>
+									</includes>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>${jacoco.minimum.line.coverage}</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
 		</plugins>
 	</build>
+
+	<profiles>
+		<!-- Mutation testing (PIT) on core with unit tests only: mvn test -Pmutation -->
+		<profile>
+			<id>mutation</id>
+			<build>
+				<plugins>
+					<plugin>
+						<groupId>org.pitest</groupId>
+						<artifactId>pitest-maven</artifactId>
+						<version>${pitest.version}</version>
+						<dependencies>
+							<!-- Lets PIT discover and run JUnit 5 (Jupiter) tests -->
+							<dependency>
+								<groupId>org.pitest</groupId>
+								<artifactId>pitest-junit5-plugin</artifactId>
+								<version>${pitest-junit5.version}</version>
+							</dependency>
+						</dependencies>
+						<configuration>
+							<targetClasses>
+								<param>es.ai.project.careermanager.*.core.*</param>
+							</targetClasses>
+							<targetTests>
+								<param>es.ai.project.careermanager.*Test</param>
+							</targetTests>
+							<excludedTestClasses>
+								<param>es.ai.project.careermanager.architecture.*</param>
+							</excludedTestClasses>
+							<mutationThreshold>${pitest.mutation.threshold}</mutationThreshold>
+							<!-- No core classes yet; switch to true once core has code -->
+							<failWhenNoMutations>true</failWhenNoMutations>
+							<outputFormats>
+								<param>HTML</param>
+								<param>XML</param>
+							</outputFormats>
+							<timestampedReports>false</timestampedReports>
+						</configuration>
+						<executions>
+							<!-- Bound to "test" (default is verify) so IT/AT and Docker are not needed -->
+							<execution>
+								<id>mutation-unit</id>
+								<phase>test</phase>
+								<goals>
+									<goal>mutationCoverage</goal>
+								</goals>
+							</execution>
+						</executions>
+					</plugin>
+				</plugins>
+			</build>
+		</profile>
+	</profiles>
 
 </project>

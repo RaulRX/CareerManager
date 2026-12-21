@@ -6,4 +6,5 @@ target
 ### Maven local repository (per project) ###
 .m2/
 .mvn
-
+.claude/*
+CLAUDE.md
