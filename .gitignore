@@ -8,3 +8,8 @@ target
 .mvn
 .claude/*
 CLAUDE.md
+docs/**
+!docs/deuda/**
+### Vault: unseal keys / root token must never be committed ###
+vault-init*.json
+*.vault-keys
