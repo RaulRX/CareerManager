@@ -1,3 +1,18 @@
 spring:
   application:
     name: careermanager
+
+spring:
+  config:
+    import: vault://            # with "optional:vault://" the app would start even if Vault is down
+  cloud:
+    vault:
+      enabled: true
+      uri: http://127.0.0.1:8200   # http://vault:8200 if the app runs in Docker on secrets-network
+      authentication: APPROLE
+      app-role:
+        role-id: ${VAULT_ROLE_ID}
+        secret-id: ${VAULT_SECRET_ID}
+      kv:
+        enabled: true
+        backend: secret

@@ -1,0 +1,50 @@
+name: careermanager
+
+services:
+  # Real server mode: data persisted (encrypted) in the volume; starts sealed.
+  vault:
+    image: hashicorp/vault:2.2
+    container_name: careermanager-vault
+    command: server            # the image entrypoint adds -config=/vault/config
+    ports:
+      - "127.0.0.1:8200:8200"  # localhost only: no TLS
+    cap_add:
+      - IPC_LOCK               # allows mlock: decrypted secrets never swapped to disk
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200   # CLI inside the container defaults to https
+    volumes:
+      - vault-data:/vault/file
+      - ./docker/vault/config:/vault/config:ro
+    networks:
+      - secrets-network
+    healthcheck:
+      # Healthy = process responds, even if not initialized or sealed
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8200/v1/sys/health?uninitcode=200&sealedcode=200"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  # Dev mode (in-memory, already unsealed, fixed root token). Only with: --profile dev
+  vault-dev:
+    image: hashicorp/vault:2.2
+    container_name: careermanager-vault-dev
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:8201:8200"
+    cap_add:
+      - IPC_LOCK
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: root        # learning only
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+      VAULT_ADDR: http://127.0.0.1:8200
+    networks:
+      - secrets-network
+
+networks:
+  secrets-network:
+    name: secrets-network
+
+volumes:
+  vault-data:
+    name: careermanager-vault-data
