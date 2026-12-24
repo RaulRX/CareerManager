@@ -1,8 +1,6 @@
 spring:
   application:
     name: careermanager
-
-spring:
   cloud:
     vault:
       enabled: false

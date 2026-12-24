@@ -1,3 +1,29 @@
-name: careermanager
+# Containers for the integration and acceptance tests, started by Testcontainers (ComposeContainer), locally and in CI.
+# Only for tests: fake credentials, no Vault, nothing persisted.
+#
+# - No container_name (Testcontainers rejects it) and no ports (Testcontainers exposes them on free host ports).
+# - Load this file from src/test/resources, not from the classpath: the path of the init scripts is relative to it.
+
+# Only used when started by hand: Testcontainers sets its own project name in every run
+name: careermanager-test
 
 services:
+  # Same image and init script as "postgres" in compose.yaml: keep both versions in sync
+  postgres-dev:
+    image: postgres:17.12
+    environment:
+      POSTGRES_USER: testadmin
+      POSTGRES_PASSWORD: testpassword             # fake
+      POSTGRES_DB: postgres                       # already exists: avoids an extra database named after the superuser
+      APP_DB_USER: apptestuser                    # read by 01-create-app-user.sh
+      APP_DB_PASSWORD: apptestpassword            # fake; read by 01-create-app-user.sh
+    volumes:
+      - ../../../../docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      - /var/lib/postgresql/data                  # in memory: faster, and every run starts from an empty database
+    healthcheck:
+      # Healthy = init finished and the application role can open its database (see compose.yaml)
+      test: ["CMD-SHELL", "psql -X -w -q -t -h 127.0.0.1 -U \"$$APP_DB_USER\" -d careermanager -c 'SELECT 1'"]
+      interval: 2s             # shorter than in compose.yaml: the tests wait for it
+      timeout: 3s
+      retries: 30

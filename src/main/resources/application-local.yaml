@@ -1,10 +1,12 @@
 spring:
   application:
     name: careermanager
-
-spring:
   config:
-    import: vault://            # with "optional:vault://" the app would start even if Vault is down
+    import: 
+      - vault://            # with "optional:vault://" the app would start even if Vault is down
+      - "vault://secret/careermanager/database?prefix=spring.datasource."
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:5432/careermanager   # not a secret: it stays here
   cloud:
     vault:
       enabled: true

@@ -1,8 +1,21 @@
 spring:
   application:
     name: careermanager
-
-spring:
   cloud:
     vault:
-      enabled: true
+      enabled: false
+  datasource:
+    hikari:
+      pool-name: careermanager-pool
+      maximum-pool-size: 10        # connections to PostgreSQL, per application instance
+      connection-timeout: 5000     # ms waiting for a free connection before failing
+  jpa:
+    open-in-view: false            # no queries outside the transaction (from controllers or JSON serialization)
+    hibernate:
+      ddl-auto: validate           # Hibernate only checks the schema; Flyway is the one that changes it
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC           # store and read timestamps in UTC, whatever the server time zone is
+  flyway:
+    locations: classpath:db/migration
