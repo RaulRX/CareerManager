@@ -1,0 +1,21 @@
+{{- /* Rendered by vault-agent into /vault/secrets/pgadmin/servers.json (PGADMIN_SERVER_JSON_FILE).
+       pgAdmin imports it only on its first start (empty pgadmin volume). No password is stored:
+       pgAdmin asks for it when connecting. */ -}}
+{{- with secret "secret/data/infra/careermanager/postgres" -}}
+{
+  "Servers": {
+    "1": {
+      "Name": "CareerManager (postgres)",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "postgres",
+      "Username": {{ .Data.data.username | toJSON }},
+      "ConnectionParameters": {
+        "sslmode": "prefer",
+        "connect_timeout": 10
+      }
+    }
+  }
+}
+{{- end }}
