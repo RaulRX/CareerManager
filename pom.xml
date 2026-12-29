@@ -268,7 +268,8 @@
 								<rule>
 									<element>PACKAGE</element>
 									<includes>
-										<include>es.ai.project.careermanager.*.core.*</include>
+										<include>es.ai.project.careermanager.domain*</include>
+										<include>es.ai.project.careermanager.application*</include>
 									</includes>
 									<limits>
 										<limit>
@@ -306,7 +307,8 @@
 						</dependencies>
 						<configuration>
 							<targetClasses>
-								<param>es.ai.project.careermanager.*.core.*</param>
+								<param>es.ai.project.careermanager.domain.*</param>
+								<param>es.ai.project.careermanager.application.*</param>
 							</targetClasses>
 							<targetTests>
 								<param>es.ai.project.careermanager.*Test</param>
@@ -316,7 +318,7 @@
 							</excludedTestClasses>
 							<mutationThreshold>${pitest.mutation.threshold}</mutationThreshold>
 							<!-- No core classes yet; switch to true once core has code -->
-							<failWhenNoMutations>true</failWhenNoMutations>
+							<failWhenNoMutations>false</failWhenNoMutations>
 							<outputFormats>
 								<param>HTML</param>
 								<param>XML</param>
