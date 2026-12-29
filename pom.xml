@@ -43,6 +43,11 @@
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-data-jpa</artifactId>
 		</dependency>
+		<!-- Database migrations: runs src/main/resources/db/migration on startup, before Hibernate validates the schema -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-security-oauth2-client</artifactId>
@@ -78,6 +83,19 @@
 			<scope>runtime</scope>
 			<optional>true</optional>
 		</dependency>
+				<!-- PostgreSQL support for Flyway: it is not included in flyway-core -->
+		<dependency>
+			<groupId>org.flywaydb</groupId>
+			<artifactId>flyway-database-postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+		<!-- JDBC driver: runtime scope, the code must not depend on it directly -->
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-actuator-test</artifactId>
@@ -113,6 +131,11 @@
 			<groupId>com.tngtech.archunit</groupId>
 			<artifactId>archunit-junit5</artifactId>
 			<version>${archunit.version}</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
@@ -245,7 +268,8 @@
 								<rule>
 									<element>PACKAGE</element>
 									<includes>
-										<include>es.ai.project.careermanager.*.core.*</include>
+										<include>es.ai.project.careermanager.domain*</include>
+										<include>es.ai.project.careermanager.application*</include>
 									</includes>
 									<limits>
 										<limit>
@@ -283,7 +307,8 @@
 						</dependencies>
 						<configuration>
 							<targetClasses>
-								<param>es.ai.project.careermanager.*.core.*</param>
+								<param>es.ai.project.careermanager.domain.*</param>
+								<param>es.ai.project.careermanager.application.*</param>
 							</targetClasses>
 							<targetTests>
 								<param>es.ai.project.careermanager.*Test</param>
@@ -293,7 +318,7 @@
 							</excludedTestClasses>
 							<mutationThreshold>${pitest.mutation.threshold}</mutationThreshold>
 							<!-- No core classes yet; switch to true once core has code -->
-							<failWhenNoMutations>true</failWhenNoMutations>
+							<failWhenNoMutations>false</failWhenNoMutations>
 							<outputFormats>
 								<param>HTML</param>
 								<param>XML</param>

@@ -9,7 +9,12 @@ target
 .claude/*
 CLAUDE.md
 docs/**
+!docs/deuda
 !docs/deuda/**
 ### Vault: unseal keys / root token must never be committed ###
 vault-init*.json
 *.vault-keys
+### Vault Agent: AppRole credentials (role-id / secret-id) ###
+docker/vault/agent/approle/
+mypy_cache/
+.mypy_cache/

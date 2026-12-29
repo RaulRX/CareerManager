@@ -4,7 +4,7 @@ services:
   # Real server mode: data persisted (encrypted) in the volume; starts sealed.
   vault:
     image: hashicorp/vault:2.2
-    container_name: careermanager-vault
+    container_name: vault
     command: server            # the image entrypoint adds -config=/vault/config
     ports:
       - "127.0.0.1:8200:8200"  # localhost only: no TLS
@@ -25,26 +25,137 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # Dev mode (in-memory, already unsealed, fixed root token). Only with: --profile dev
-  vault-dev:
+  # Vault Agent: authenticates with AppRole "infra-agent" and renders the secrets postgres/pgadmin need
+  # as files in tmpfs volumes (in memory, never written to disk): one per consumer, so each one only sees its own.
+  vault-agent:
     image: hashicorp/vault:2.2
-    container_name: careermanager-vault-dev
-    profiles: ["dev"]
-    ports:
-      - "127.0.0.1:8201:8200"
-    cap_add:
-      - IPC_LOCK
+    container_name: vault-agent
+    command: agent -config=/vault/agent/agent.hcl   # the entrypoint prefixes "vault"
     environment:
-      VAULT_DEV_ROOT_TOKEN_ID: root        # learning only
-      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
-      VAULT_ADDR: http://127.0.0.1:8200
+      SKIP_SETCAP: "true"        # the agent does not need mlock (that is a server concern)
+    depends_on:
+      vault:
+        condition: service_healthy   # process up; if still sealed, auto_auth retries until unsealed
+    volumes:
+      - ./docker/vault/agent/agent.hcl:/vault/agent/agent.hcl:ro
+      - ./docker/vault/agent/templates:/vault/agent/templates:ro
+      - ./docker/vault/agent/approle:/vault/agent/approle:ro
+      - vault-agent-postgres-secrets:/vault/secrets/postgres
+      - vault-agent-pgadmin-secrets:/vault/secrets/pgadmin
     networks:
       - secrets-network
+    healthcheck:
+      # Healthy = every rendered file exists and is not empty
+      test: ["CMD-SHELL", "for f in postgres/superuser-name postgres/superuser-password postgres/app-user-name postgres/app-user-password pgadmin/email pgadmin/password pgadmin/servers.json; do test -s /vault/secrets/$$f || exit 1; done"]
+      interval: 10s
+      timeout: 3s
+      retries: 30            # up to ~5 min, e.g. while you unseal Vault
+      start_period: 10s
+    restart: unless-stopped
+
+  # PostgreSQL. Credentials come from the files rendered by vault-agent, never from this file.
+  # The image reads them, and runs the init scripts, only on the first start with an empty postgres-data volume:
+  # changing a password in Vault later does not change it here (that needs ALTER ROLE).
+  postgres:
+    image: postgres:17.12
+    container_name: postgres
+    ports:
+      - "127.0.0.1:5432:5432"    # localhost only
+    environment:
+      # *_FILE = path of the file holding the value, not the value itself
+      POSTGRES_USER_FILE: /vault/secrets/postgres/superuser-name
+      POSTGRES_PASSWORD_FILE: /vault/secrets/postgres/superuser-password
+      APP_DB_USER_FILE: /vault/secrets/postgres/app-user-name           # read by 01-create-app-user.sh
+      APP_DB_PASSWORD_FILE: /vault/secrets/postgres/app-user-password   # read by 01-create-app-user.sh
+      POSTGRES_DB: postgres    # already exists: avoids an extra database named after the superuser
+    depends_on:
+      vault-agent:
+        condition: service_healthy   # all secret files rendered
+    volumes:
+      - postgres-data:/var/lib/postgresql/data   # up to version 17; from 18 on it is /var/lib/postgresql
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+      - vault-agent-postgres-secrets:/vault/secrets/postgres:ro
+    networks:
+      - database-network
+    healthcheck:
+      # Healthy = the application role can open the application database. pg_isready is not enough: it also
+      # succeeds if the init script failed halfway. TCP (-h) because during the init the server only listens on
+      # the Unix socket. No password: the image trusts connections from 127.0.0.1 inside the container.
+      test: ["CMD-SHELL", "psql -X -w -q -t -h 127.0.0.1 -U \"$$(cat /vault/secrets/postgres/app-user-name)\" -d careermanager -c 'SELECT 1'"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 30s        # first start: initdb + init scripts
+    restart: unless-stopped
+
+  # pgAdmin: web client for postgres, at http://localhost:5050. Login (email and password) comes from vault-agent.
+  # The login and servers.json are only used on the first start, with an empty pgadmin-data volume:
+  # changing them in Vault later has no effect here.
+  pgadmin:
+    image: dpage/pgadmin4:9.20
+    container_name: pgadmin
+    # The image has no PGADMIN_DEFAULT_EMAIL_FILE: load the email from its file, then run the original entrypoint.
+    # "set -e" stops here if the file is missing, and the restart policy tries again.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        PGADMIN_DEFAULT_EMAIL="$$(cat /vault/secrets/pgadmin/email)"
+        export PGADMIN_DEFAULT_EMAIL
+        exec /entrypoint.sh
+    ports:
+      - "127.0.0.1:5050:80"      # localhost only: no TLS
+    environment:
+      PGADMIN_DEFAULT_PASSWORD_FILE: /vault/secrets/pgadmin/password
+      PGADMIN_SERVER_JSON_FILE: /vault/secrets/pgadmin/servers.json   # registers postgres; its password is not included
+      PGADMIN_DISABLE_POSTFIX: "true"                               # no mail server: it only sends password resets
+    depends_on:
+      vault-agent:
+        condition: service_healthy   # all secret files rendered
+      postgres:
+        condition: service_healthy
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin   # users, registered servers and preferences
+      - vault-agent-pgadmin-secrets:/vault/secrets/pgadmin:ro
+    networks:
+      - database-network
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/misc/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s        # first start: creates its own configuration database
+    restart: unless-stopped
 
 networks:
   secrets-network:
     name: secrets-network
+    # Fixed subnet: Vault AppRole bound_cidrs depend on it (Docker would pick a random one when recreating the network)
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+  # postgres and its clients (pgadmin). Separate from secrets-network: they do not need to reach Vault
+  database-network:
+    name: database-network
 
 volumes:
   vault-data:
     name: careermanager-vault-data
+  postgres-data:
+    name: careermanager-postgres-data
+  pgadmin-data:
+    name: careermanager-pgadmin-data
+  vault-agent-postgres-secrets:
+    name: vault-agent-postgres-secrets
+    driver: local
+    driver_opts:
+      type: tmpfs            # in memory: lost when no container mounts it; the agent renders it again
+      device: tmpfs
+      o: "size=1m,uid=100,gid=1000,mode=0755"   # owned by the "vault" user so the agent can write
+  vault-agent-pgadmin-secrets:
+    name: vault-agent-pgadmin-secrets
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,uid=100,gid=1000,mode=0755"

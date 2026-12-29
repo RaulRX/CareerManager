@@ -1,0 +1,4 @@
+# Shell scripts run inside Linux containers: CRLF would break them (e.g. "bad interpreter: /bin/bash^M")
+*.sh text eol=lf
+# make passes the recipes to sh, which also breaks with CRLF
+Makefile text eol=lf

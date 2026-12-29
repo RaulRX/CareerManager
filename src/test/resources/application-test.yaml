@@ -1,8 +1,12 @@
 spring:
   application:
     name: careermanager
-
-spring:
   cloud:
     vault:
       enabled: false
+  datasource:
+    # Host and port are only known once the container is running: ComposeEnvironment provides them
+    url: jdbc:postgresql://${test.postgres.host}:${test.postgres.port}/careermanager
+    # Fake credentials: keep them in sync with compose-test.yaml
+    username: apptestuser
+    password: apptestpassword
